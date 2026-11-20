@@ -1,22 +1,66 @@
-#include <unistd.h>
-#include <fcntl.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <cstdint>
 #include <cstdio>
-#include <string>
+
 #include "common/check.h"
 #include "common/fd.h"
 
-int main(int argc, char* argv[]) {
-    for (int i = 0; i < argc; ++i) {
-        printf("argv[%d] = %s\n", i, argv[i]);
-    }
+const uint16_t PORT = 2357;
+const size_t BUFFER_SIZE = 4096;
 
+int main() {
     try {
-        Fd f { check(open("/dev/null", O_RDONLY), "open /dev/null") };
-        std::string msg = "random message";
-        check(write(f.get(), msg.c_str(), msg.size()), "write /dev/null");
+        Fd listener{check(socket(AF_INET, SOCK_STREAM, 0), "socket")};
+
+        sockaddr_in server_addr = {};
+        server_addr.sin_family = AF_INET; // set IPv4
+        server_addr.sin_addr.s_addr = htonl(INADDR_ANY); // accept any address
+        server_addr.sin_port = htons(PORT); // set the port
+
+        // bind socket to address
+        check(bind(listener.get(), (sockaddr *)&server_addr, sizeof(server_addr)), "bind");
+
+        // start listening for clients
+        check(listen(listener.get(), 1), "listen");
+
+        printf("started listening!\naddress: ");
+        for (int i = 0; i < 4; ++i) {
+            printf("%d%c", (uint32_t(server_addr.sin_addr.s_addr) >> (i << 3)) & 255, ".:"[i + 1 == 4]);
+        }
+        printf("%d\n", PORT);
+
+        // start serving clients
+        while (true) {
+            try {
+                sockaddr_in client_addr = {};
+                socklen_t client_len = sizeof(client_addr);
+
+                Fd client{check(accept(listener.get(), (sockaddr *)&client_addr, &client_len), "accept")};
+
+                printf("connected to client!\n");
+
+                // echo the messages sent by the client
+                char buffer[BUFFER_SIZE];
+                ssize_t received = 0;
+                while (true) {
+                    received = check(recv(client.get(), buffer, sizeof(buffer), 0), "recv");
+                    if (received == 0) {
+                        break;
+                    }
+                    for (ssize_t sent = 0; sent < received; ) {
+                        sent += check(send(client.get(), buffer + sent, received - sent, MSG_NOSIGNAL), "send");
+                    }
+                }
+            }
+            catch (const std::system_error &e) {
+                fprintf(stderr, "error: %s\n", e.what());
+            }
+        }
     }
-    catch (const std::system_error& e) {
+    catch (const std::system_error &e) {
         fprintf(stderr, "error: %s\n", e.what());
+        return 1;
     }
 
     return 0;
