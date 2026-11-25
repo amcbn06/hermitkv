@@ -5,9 +5,9 @@
 
 #include "common/check.h"
 #include "common/fd.h"
+#include "common/line_reader.h"
 
 const uint16_t PORT = 2357;
-const size_t BUFFER_SIZE = 4096;
 
 int main() {
     try {
@@ -40,16 +40,12 @@ int main() {
 
                 printf("connected to client!\n");
 
-                // echo the messages sent by the client
-                char buffer[BUFFER_SIZE];
-                ssize_t received = 0;
-                while (true) {
-                    received = check(recv(client.get(), buffer, sizeof(buffer), 0), "recv");
-                    if (received == 0) {
-                        break;
-                    }
-                    for (ssize_t sent = 0; sent < received; ) {
-                        sent += check(send(client.get(), buffer + sent, received - sent, MSG_NOSIGNAL), "send");
+                // echo the messages sent by the client, line by line
+                LineReader reader(client);
+                while (auto line = reader.read_line()) {
+                    std::string response = "received: \"" + line.value() + "\"\n";
+                    for (size_t sent = 0; sent < response.size(); ) {
+                        sent += (size_t)check(send(client.get(), response.c_str() + sent, response.size() - sent, MSG_NOSIGNAL), "send");
                     }
                 }
             }
