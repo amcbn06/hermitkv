@@ -2,12 +2,21 @@
 #include <netinet/in.h>
 #include <cstdint>
 #include <cstdio>
+#include <string>
+#include <stdexcept>
 
 #include "common/check.h"
 #include "common/fd.h"
 #include "common/line_reader.h"
+#include "common/command.h"
 
 const uint16_t PORT = 2357;
+
+void send_all(const Fd& client, const std::string& message) {
+    for (size_t sent = 0; sent < message.size(); ) {
+        sent += (size_t)check(send(client.get(), message.c_str() + sent, message.size() - sent, MSG_NOSIGNAL), "send");
+    }
+}
 
 int main() {
     try {
@@ -43,11 +52,29 @@ int main() {
                 // echo the messages sent by the client, line by line
                 LineReader reader(client);
                 while (auto line = reader.read_line()) {
-                    std::string response = "received: \"" + line.value() + "\"\n";
-                    for (size_t sent = 0; sent < response.size(); ) {
-                        sent += (size_t)check(send(client.get(), response.c_str() + sent, response.size() - sent, MSG_NOSIGNAL), "send");
+                    std::string response;
+                    try {
+                        Command command = parse(line.value());
+                        static const std::unordered_map<CommandType, std::string> enum_to_name = {
+                            { CommandType::Set, "SET" },
+                            { CommandType::Get, "GET" },
+                            { CommandType::Del, "DEL" },
+                            { CommandType::Keys, "KEYS" },
+                        };
+                        response = enum_to_name.find(command.type)->second;
+                        for (const auto& arg : command.args) {
+                            response += " " + arg;
+                        }
+                        response += "\n";
                     }
+                    catch(const std::invalid_argument& e) {
+                        response = "ERR " + std::string(e.what()) + "\n";
+                    }
+                    
+                    send_all(client, response);
                 }
+
+                printf("client disconnected!\n");
             }
             catch (const std::system_error &e) {
                 fprintf(stderr, "error: %s\n", e.what());
