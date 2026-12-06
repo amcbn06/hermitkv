@@ -9,6 +9,8 @@
 #include "common/fd.h"
 #include "common/line_reader.h"
 #include "common/command.h"
+#include "common/store.h"
+#include "common/execute.h"
 
 const uint16_t PORT = 2357;
 
@@ -39,6 +41,8 @@ int main() {
         }
         printf("%d\n", PORT);
 
+        Store store;
+
         // start serving clients
         while (true) {
             try {
@@ -55,22 +59,12 @@ int main() {
                     std::string response;
                     try {
                         Command command = parse(line.value());
-                        static const std::unordered_map<CommandType, std::string> enum_to_name = {
-                            { CommandType::Set, "SET" },
-                            { CommandType::Get, "GET" },
-                            { CommandType::Del, "DEL" },
-                            { CommandType::Keys, "KEYS" },
-                        };
-                        response = enum_to_name.find(command.type)->second;
-                        for (const auto& arg : command.args) {
-                            response += " " + arg;
-                        }
-                        response += "\n";
+                        response = execute(store, command) + "\n";
                     }
                     catch(const std::invalid_argument& e) {
                         response = "ERR " + std::string(e.what()) + "\n";
                     }
-                    
+
                     send_all(client, response);
                 }
 
