@@ -17,6 +17,8 @@ struct Command {
     std::vector<std::string> args;
 };
 
+// Parses line into a known command (SET, GET, DEL, KEYS)
+// Throws on empty command, unknown command, wrong number of arguments
 inline Command parse(const std::string& line) {
     struct Spec {
         CommandType type;
