@@ -1,5 +1,5 @@
 CXX      := g++
-CXXFLAGS := -std=c++20 -Wall -Wextra -Wshadow -g -Isrc
+CXXFLAGS := -std=c++20 -Wall -Wextra -Wshadow -g -Isrc -pthread
 
 # every header under src/ and every tests/test_*.cpp is picked up automatically
 HEADERS := $(shell find src -name '*.h')

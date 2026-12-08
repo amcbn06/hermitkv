@@ -1,7 +1,9 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <pthread.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <stdexcept>
 
@@ -13,11 +15,49 @@
 #include "common/execute.h"
 
 const uint16_t PORT = 2357;
+const int MAX_PENDING = 64;
 
 void send_all(const Fd& client, const std::string& message) {
     for (size_t sent = 0; sent < message.size(); ) {
         sent += (size_t)check(send(client.get(), message.c_str() + sent, message.size() - sent, MSG_NOSIGNAL), "send");
     }
+}
+
+// package the raw fd and a ptr to store to pass to client
+struct ClientArgs {
+    int fd;
+    Store* store;
+};
+
+void* serve_client(void* arg) {
+    // take everything out of the struct first, nothing here can throw
+    auto* args = static_cast<ClientArgs*>(arg);
+    Fd client(args->fd);
+    Store* store = args->store;
+    delete args;
+
+    try {
+        LineReader reader(client);
+        while (auto line = reader.read_line()) {
+            std::string response;
+            try {
+                Command command = parse(line.value());
+                response = execute(*store, command) + "\n";
+            }
+            catch (const std::invalid_argument& e) {
+                response = "ERR " + std::string(e.what()) + "\n";
+            }
+
+            send_all(client, response);
+        }
+        printf("client %d disconnected!\n", client.get());
+        fflush(stdout);
+    }
+    catch (const std::exception& e) {
+        fprintf(stderr, "client %d error: %s\n", client.get(), e.what());
+    }
+
+    return nullptr;
 }
 
 int main() {
@@ -33,13 +73,14 @@ int main() {
         check(bind(listener.get(), (sockaddr *)&server_addr, sizeof(server_addr)), "bind");
 
         // start listening for clients
-        check(listen(listener.get(), 1), "listen");
+        check(listen(listener.get(), MAX_PENDING), "listen");
 
         printf("started listening!\naddress: ");
         for (int i = 0; i < 4; ++i) {
             printf("%d%c", (uint32_t(server_addr.sin_addr.s_addr) >> (i << 3)) & 255, ".:"[i + 1 == 4]);
         }
         printf("%d\n", PORT);
+        fflush(stdout);
 
         Store store;
 
@@ -51,32 +92,32 @@ int main() {
 
                 Fd client{check(accept(listener.get(), (sockaddr *)&client_addr, &client_len), "accept")};
 
-                printf("connected to client!\n");
+                printf("client %d connected!\n", client.get());
+                fflush(stdout);
 
-                // echo the messages sent by the client, line by line
-                LineReader reader(client);
-                while (auto line = reader.read_line()) {
-                    std::string response;
-                    try {
-                        Command command = parse(line.value());
-                        response = execute(store, command) + "\n";
-                    }
-                    catch(const std::invalid_argument& e) {
-                        response = "ERR " + std::string(e.what()) + "\n";
-                    }
+                // package the raw fd of client without giving up ownership yet
+                auto* args = new ClientArgs{client.get(), &store};
 
-                    send_all(client, response);
+                pthread_t tid;
+                int err = pthread_create(&tid, nullptr, serve_client, args);
+                if (err != 0) {
+                    // thread failed, so this loop is still the owner
+                    delete args;
+                    // "client" will gracefully close the socket when it goes out of scope
+                    throw std::system_error(err, std::generic_category(), "pthread_create");
                 }
 
-                printf("client disconnected!\n");
+                // the thread creation succeeded and now owns the fd and the args
+                client.release();
+                pthread_detach(tid);
             }
-            catch (const std::system_error &e) {
-                fprintf(stderr, "error: %s\n", e.what());
+            catch (const std::exception &e) {
+                fprintf(stderr, "accept loop: %s\n", e.what());
             }
         }
     }
-    catch (const std::system_error &e) {
-        fprintf(stderr, "error: %s\n", e.what());
+    catch (const std::exception &e) {
+        fprintf(stderr, "fatal: %s\n", e.what());
         return 1;
     }
 
