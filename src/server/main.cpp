@@ -52,23 +52,32 @@ int main() {
                 Fd client{check(accept(listener.get(), (sockaddr *)&client_addr, &client_len), "accept")};
 
                 printf("connected to client!\n");
+                fflush(stdout);
 
-                // echo the messages sent by the client, line by line
-                LineReader reader(client);
-                while (auto line = reader.read_line()) {
-                    std::string response;
-                    try {
-                        Command command = parse(line.value());
-                        response = execute(store, command) + "\n";
-                    }
-                    catch(const std::invalid_argument& e) {
-                        response = "ERR " + std::string(e.what()) + "\n";
-                    }
+                pid_t pid = check(fork(), "fork");
 
-                    send_all(client, response);
+                // the child keeps the client, the parent keeps the listener
+                if (pid == 0) { // child: serve the client
+                    listener.reset();
+                    LineReader reader(client);
+                    while (auto line = reader.read_line()) {
+                        std::string response;
+                        try {
+                            Command command = parse(line.value());
+                            response = execute(store, command) + "\n";
+                        }
+                        catch(const std::invalid_argument& e) {
+                            response = "ERR " + std::string(e.what()) + "\n";
+                        }
+                        send_all(client, response);
+                    }
+                    printf("client disconnected!\n");
+                    fflush(stdout);
+                    _exit(0);
                 }
-
-                printf("client disconnected!\n");
+                else { // parent: go back to listening
+                    client.reset();
+                }
             }
             catch (const std::system_error &e) {
                 fprintf(stderr, "error: %s\n", e.what());
