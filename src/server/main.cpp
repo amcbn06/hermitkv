@@ -63,6 +63,10 @@ int main() {
     try {
         Fd listener{check(socket(AF_INET, SOCK_STREAM, 0), "socket")};
 
+        // let a restarted server bind while connections of the old one sit in TIME_WAIT
+        int yes = 1;
+        check(setsockopt(listener.get(), SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes)), "setsockopt");
+
         sockaddr_in server_addr = {};
         server_addr.sin_family = AF_INET; // set IPv4
         server_addr.sin_addr.s_addr = htonl(INADDR_ANY); // accept any address
