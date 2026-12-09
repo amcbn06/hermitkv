@@ -2,36 +2,33 @@
 #include <string>
 
 #include "common/command.h"
+#include "common/protocol.h"
 #include "common/store.h"
 
 // Runs a command on the store and returns the reply
-inline std::string execute(Store& store, const Command& command) {
-    std::string response;
+inline Message execute(Store& store, const Command& command) {
+    Message response{};
     switch (command.type) {
         // set the key, reply SUCCESS
         case CommandType::Set: {
             store.set(command.args[0], command.args[1]);
-            response = "SUCCESS";
+            response = { MessageType::Success, {} };
             break;
         }
         // reply VALUE <value>, or NOT_FOUND if the key is missing
         case CommandType::Get: {
             auto result = store.get(command.args[0]);
-            response = result ? "VALUE " + result.value() : "NOT_FOUND";
+            response = result ? Message{ MessageType::Value, { result.value() } } : Message{ MessageType::NotFound, {} };
             break;
         }
         // reply SUCCESS if the key existed, NOT_FOUND if not
         case CommandType::Del: {
-            response = store.del(command.args[0]) ? "SUCCESS" : "NOT_FOUND";
+            response = { store.del(command.args[0]) ? MessageType::Success : MessageType::NotFound, {} };
             break;
         }
-        // reply KEYS followed by " <key>" for each key
+        // reply KEYS with one argument per key
         case CommandType::Keys: {
-            auto keys = store.keys();
-            response = "KEYS";
-            for (const auto& key : keys) {
-                response += " " + key;
-            }
+            response = { MessageType::KeysReply, store.keys() };
             break;
         }
     }

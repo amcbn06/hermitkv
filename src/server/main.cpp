@@ -9,7 +9,7 @@
 
 #include "common/check.h"
 #include "common/fd.h"
-#include "common/line_reader.h"
+#include "common/frame_reader.h"
 #include "common/command.h"
 #include "common/store.h"
 #include "common/execute.h"
@@ -37,18 +37,17 @@ void* serve_client(void* arg) {
     delete args;
 
     try {
-        LineReader reader(client);
-        while (auto line = reader.read_line()) {
-            std::string response;
+        FrameReader reader(client);
+        while (auto message = reader.read_message()) {
+            Message reply{};
             try {
-                Command command = parse(line.value());
-                response = execute(*store, command) + "\n";
+                reply = execute(*store, command_from(message.value()));
             }
             catch (const std::invalid_argument& e) {
-                response = "ERR " + std::string(e.what()) + "\n";
+                reply = Message{MessageType::Err, {e.what()}};
             }
 
-            send_all(client, response);
+            send_all(client, encode(reply));
         }
         printf("client %d disconnected!\n", client.get());
         fflush(stdout);

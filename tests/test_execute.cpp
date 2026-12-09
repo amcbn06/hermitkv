@@ -1,39 +1,42 @@
 #include <algorithm>
 #include <cstdio>
-#include <sstream>
 #include <string>
 #include <vector>
 
 #include "common/command.h"
 #include "common/execute.h"
+#include "common/protocol.h"
 #include "common/store.h"
 #include "common/test.h"
 
+using Args = std::vector<std::string>;
+
 // parses a line and runs it, so the tests cover parse() and execute() together
-std::string run(Store& store, const std::string& line) {
+Message run(Store& store, const std::string& line) {
     return execute(store, parse(line));
 }
 
-// splits a reply into its space-separated words and sorts them
-std::vector<std::string> sorted_words(const std::string& reply) {
-    std::istringstream stream(reply);
-    std::vector<std::string> words;
-    for (std::string word; stream >> word;) {
-        words.push_back(word);
-    }
-    std::sort(words.begin(), words.end());
-    return words;
+// a reply with the given type and arguments
+Message reply(MessageType type, Args args = {}) {
+    return Message{type, args};
+}
+
+// the arguments of a reply, sorted
+Args sorted_args(const Message& message) {
+    Args args = message.args;
+    std::sort(args.begin(), args.end());
+    return args;
 }
 
 int main() {
     // 1. SET stores a value, GET reads it, a second SET replaces it, GET on a missing key replies NOT_FOUND
     {
         Store store;
-        CHECK(run(store, "GET aaa") == "NOT_FOUND");
-        CHECK(run(store, "SET aaa bbb") == "SUCCESS");
-        CHECK(run(store, "GET aaa") == "VALUE bbb");
-        CHECK(run(store, "SET aaa ccc") == "SUCCESS");
-        CHECK(run(store, "GET aaa") == "VALUE ccc");
+        CHECK(run(store, "GET aaa") == reply(MessageType::NotFound));
+        CHECK(run(store, "SET aaa bbb") == reply(MessageType::Success));
+        CHECK(run(store, "GET aaa") == reply(MessageType::Value, {"bbb"}));
+        CHECK(run(store, "SET aaa ccc") == reply(MessageType::Success));
+        CHECK(run(store, "GET aaa") == reply(MessageType::Value, {"ccc"}));
     }
 
     // 2. DEL on an existing key replies SUCCESS, a second DEL replies NOT_FOUND
@@ -41,23 +44,34 @@ int main() {
         Store store;
         run(store, "SET aaa bbb");
         run(store, "SET ccc ddd");
-        CHECK(run(store, "DEL aaa") == "SUCCESS");
-        CHECK(run(store, "GET aaa") == "NOT_FOUND");
-        CHECK(run(store, "GET ccc") == "VALUE ddd"); // other keys are left alone
-        CHECK(run(store, "DEL aaa") == "NOT_FOUND");
+        CHECK(run(store, "DEL aaa") == reply(MessageType::Success));
+        CHECK(run(store, "GET aaa") == reply(MessageType::NotFound));
+        CHECK(run(store, "GET ccc") == reply(MessageType::Value, {"ddd"})); // other keys are left alone
+        CHECK(run(store, "DEL aaa") == reply(MessageType::NotFound));
     }
 
-    // 3. KEYS replies just KEYS on an empty store, then lists every key (order is unspecified, so compare sorted words)
+    // 3. KEYS replies with no arguments on an empty store, then one argument per key (order is unspecified, so compare sorted)
     {
         Store store;
-        CHECK(run(store, "KEYS") == "KEYS");
+        CHECK(run(store, "KEYS") == reply(MessageType::KeysReply));
         run(store, "SET bbb 1");
-        CHECK(run(store, "KEYS") == "KEYS bbb");
+        CHECK(run(store, "KEYS") == reply(MessageType::KeysReply, {"bbb"}));
         run(store, "SET xyz 2");
         run(store, "SET aaa 3");
-        CHECK(sorted_words(run(store, "KEYS")) == (std::vector<std::string>{ "KEYS", "aaa", "bbb", "xyz" }));
+        Message keys = run(store, "KEYS");
+        CHECK(keys.type == MessageType::KeysReply);
+        CHECK(sorted_args(keys) == (Args{"aaa", "bbb", "xyz"}));
         run(store, "DEL bbb");
-        CHECK(sorted_words(run(store, "KEYS")) == (std::vector<std::string>{ "KEYS", "aaa", "xyz" }));
+        CHECK(sorted_args(run(store, "KEYS")) == (Args{"aaa", "xyz"}));
+    }
+
+    // 4. keys and values with spaces and newlines are kept as they are (a text line could not carry them)
+    {
+        Store store;
+        Command set{CommandType::Set, {"a key", "hello world\nbye"}};
+        CHECK(execute(store, set) == reply(MessageType::Success));
+        Command get{CommandType::Get, {"a key"}};
+        CHECK(execute(store, get) == reply(MessageType::Value, {"hello world\nbye"}));
     }
 
     if (exit_code_() == 0) {
