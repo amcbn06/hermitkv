@@ -22,6 +22,8 @@ enum class MessageType : uint8_t {
 struct Message {
     MessageType type;
     std::vector<std::string> args;
+
+    bool operator==(const Message&) const = default;
 };
 
 std::string encode(const Message&);
