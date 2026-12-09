@@ -5,6 +5,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "common/mutex_guard.h"
+
 class Store {
 public:
     Store() {
@@ -20,43 +22,35 @@ public:
     Store& operator=(const Store&) = delete;
 
     void set(const std::string& key, const std::string& value) {
-        pthread_mutex_lock(&mutex_);
+        MutexGuard guard(mutex_);
         umap_[key] = value;
-        pthread_mutex_unlock(&mutex_);
     }
 
     std::optional<std::string> get(const std::string& key) const {
-        pthread_mutex_lock(&mutex_);
-        // we store the value in an temporary variable so that
-        // we can unlock after we read from the umap
-        std::optional<std::string> value = std::nullopt;
+        MutexGuard guard(mutex_);
         auto it = umap_.find(key);
-        if (it != umap_.end()) {
-            value = it->second;
+        if (it == umap_.end()) {
+            return std::nullopt;
         }
-        pthread_mutex_unlock(&mutex_);
-        return value;
+        return it->second;
     }
 
     bool del(const std::string& key) {
-        pthread_mutex_lock(&mutex_);
-        bool success = false;
+        MutexGuard guard(mutex_);
         auto it = umap_.find(key);
-        if (it != umap_.end()) {
-            umap_.erase(it);
-            success = true;
+        if (it == umap_.end()) {
+            return false;
         }
-        pthread_mutex_unlock(&mutex_);
-        return success;
+        umap_.erase(it);
+        return true;
     }
 
     std::vector<std::string> keys() const {
-        pthread_mutex_lock(&mutex_);
+        MutexGuard guard(mutex_);
         std::vector<std::string> result;
         for (const auto& [key, value] : umap_) {
             result.push_back(key);
         }
-        pthread_mutex_unlock(&mutex_);
         return result;
     }
 
