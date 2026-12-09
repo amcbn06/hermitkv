@@ -58,7 +58,7 @@ int main() {
 
     // 5. wrong number of arguments
     CHECK(error_of("SET a") == "wrong number of arguments");
-    CHECK(error_of("SET a 1 2") == "wrong number of arguments");
+    CHECK(error_of("SET a 1 2 3") == "wrong number of arguments");
     CHECK(error_of("GET") == "wrong number of arguments");
     CHECK(error_of("GET a b") == "wrong number of arguments");
     CHECK(error_of("DEL") == "wrong number of arguments");
@@ -82,9 +82,33 @@ int main() {
         CHECK(frame_error_of({ MessageType::Success, {} }) == "unknown command");
         CHECK(frame_error_of({ MessageType::Value, { "x" } }) == "unknown command");
         CHECK(frame_error_of({ MessageType::Set, { "a" } }) == "wrong number of arguments");
-        CHECK(frame_error_of({ MessageType::Set, { "a", "1", "2" } }) == "wrong number of arguments");
+        CHECK(frame_error_of({ MessageType::Set, { "a", "1", "2", "3" } }) == "wrong number of arguments");
         CHECK(frame_error_of({ MessageType::Get, {} }) == "wrong number of arguments");
         CHECK(frame_error_of({ MessageType::Keys, { "a" } }) == "wrong number of arguments");
+    }
+
+    // 8. the commands that are only recognised for now: one good and one bad line each
+    {
+        struct Case { const char* good; CommandType type; const char* bad; const char* why; };
+        const Case cases[] = {
+            { "SET a 1 500", CommandType::Set, "SET a 1 abc", "invalid number" },
+            { "TTL a", CommandType::Ttl, "TTL", "wrong number of arguments" },
+            { "SUBSCRIBE a", CommandType::Subscribe, "SUBSCRIBE", "wrong number of arguments" },
+            { "UNSUBSCRIBE a", CommandType::Unsubscribe, "UNSUBSCRIBE a b", "wrong number of arguments" },
+            { "MULTI", CommandType::Multi, "MULTI x", "wrong number of arguments" },
+            { "EXEC", CommandType::Exec, "EXEC x", "wrong number of arguments" },
+            { "DISCARD", CommandType::Discard, "DISCARD x", "wrong number of arguments" },
+            { "ADD a 1", CommandType::Add, "ADD a", "wrong number of arguments" },
+            { "UPDATE a 1", CommandType::Update, "UPDATE a", "wrong number of arguments" },
+            { "SAVE", CommandType::Save, "SAVE x", "wrong number of arguments" },
+            { "INFO", CommandType::Info, "INFO x", "wrong number of arguments" },
+            { "DIGEST", CommandType::Digest, "DIGEST x", "wrong number of arguments" },
+            { "PROMOTE", CommandType::Promote, "PROMOTE x", "wrong number of arguments" },
+        };
+        for (const Case& c : cases) {
+            CHECK(parse(c.good).type == c.type);
+            CHECK(error_of(c.bad) == c.why);
+        }
     }
 
     if (exit_code_() == 0) {

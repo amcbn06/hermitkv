@@ -31,6 +31,13 @@ inline Message execute(Store& store, const Command& command) {
             response = { MessageType::KeysReply, store.keys() };
             break;
         }
+        // recognised but not built yet: reply PENDING <name> <args...>
+        default: {
+            Message pending{ MessageType::Pending, { name_of(command.type) } };
+            pending.args.insert(pending.args.end(), command.args.begin(), command.args.end());
+            response = pending;
+            break;
+        }
     }
     return response;
 }

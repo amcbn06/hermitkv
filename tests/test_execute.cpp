@@ -74,6 +74,15 @@ int main() {
         CHECK(execute(store, get) == reply(MessageType::Value, {"hello world\nbye"}));
     }
 
+    // 5. a recognised command that is not built yet is confirmed with its name and arguments, and changes nothing
+    {
+        Store store;
+        CHECK(run(store, "SUBSCRIBE a") == reply(MessageType::Pending, {"SUBSCRIBE", "a"}));
+        CHECK(run(store, "ADD n 5") == reply(MessageType::Pending, {"ADD", "n", "5"}));
+        CHECK(run(store, "MULTI") == reply(MessageType::Pending, {"MULTI"}));
+        CHECK(run(store, "KEYS") == reply(MessageType::KeysReply));
+    }
+
     if (exit_code_() == 0) {
         fprintf(stdout, "%s: all ok\n", __FILE__);
     }
