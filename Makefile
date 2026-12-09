@@ -6,9 +6,13 @@ HEADERS    := $(shell find src -name '*.h')
 COMMON_SRC := $(wildcard src/common/*.cpp)
 TESTS   := $(patsubst tests/%.cpp,build/%,$(wildcard tests/test_*.cpp))
 
-all: build/server
+all: build/server build/kvcli
 
 build/server: src/server/main.cpp $(COMMON_SRC) $(HEADERS)
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $< $(COMMON_SRC) -o $@
+
+build/kvcli: src/client/kvcli.cpp $(COMMON_SRC) $(HEADERS)
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $< $(COMMON_SRC) -o $@
 
